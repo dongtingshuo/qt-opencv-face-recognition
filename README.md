@@ -8,6 +8,12 @@
 
 **中文**：基于 Qt + OpenCV 的桌面人脸识别应用，面向《数字图像与机器视觉》课程实验。使用 ResNet-10 SSD 进行人脸检测、OpenFace 提取特征，结合优化的 KNN 完成人脸识别。
 
+![Main UI and recognition workflow](assets/screenshot-1.png)
+
+**EN**: Main UI with detection and recognition workflow.
+
+**中文**：主界面与人脸检测、识别流程展示。
+
 ## Features / 核心特性
 
 **EN**
