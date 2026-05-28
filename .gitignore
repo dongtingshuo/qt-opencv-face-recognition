@@ -1,0 +1,32 @@
+# Build output
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# Qt Creator
+*.user
+*.user.*
+CMakeLists.txt.user
+*.pro.user
+
+# macOS
+.DS_Store
+
+# Runtime data
+faces_dataset/
+embeddings.yml
+labels.txt
+
+# Dataset downloads
+att_faces/
+att_faces.zip
+att_faces_temp/
+
+# Model binaries (keep models/README.md)
+models/*
+!models/README.md
+
+# Logs
+*.log
