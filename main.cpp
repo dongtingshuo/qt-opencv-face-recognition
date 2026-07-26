@@ -27,6 +27,9 @@ int main(int argc, char *argv[])
     // 创建Qt应用程序对象
     // 负责初始化Qt框架、处理系统事件
     QApplication a(argc, argv);
+    QApplication::setApplicationName("Qt OpenCV Face Recognition");
+    QApplication::setApplicationVersion("0.1.0");
+    QApplication::setOrganizationName("dongtingshuo");
     
     // 创建主窗口对象
     // 会自动加载UI界面、初始化深度学习模型

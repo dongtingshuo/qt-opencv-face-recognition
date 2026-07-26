@@ -8,6 +8,7 @@
 
 #include <QMainWindow>
 #include "face_processor.h"   // 人脸处理核心类
+#include <QFutureWatcher>      // 异步训练完成通知
 #include <QImage>              // Qt图像类
 #include <QPixmap>             // Qt像素图类
 #include <QString>             // Qt字符串类
@@ -50,8 +51,11 @@ private:
     
     Ui::MainWindow *ui;                    // UI对象指针（Qt Designer生成）
     FaceProcessor processor;                // 人脸处理核心对象
+    QFutureWatcher<bool> trainingWatcher;   // 后台训练任务
     cv::Mat currentImage;                   // 当前加载的图像（OpenCV格式）
     std::vector<cv::Rect> lastFaces;        // 最近一次检测到的人脸位置列表
+    int trainingPersonCount = 0;
+    int trainingSampleCount = 0;
     
     // ========== 私有辅助函数 ==========
     
@@ -102,6 +106,11 @@ private slots:
      * 提取特征向量并训练KNN分类器
      */
     void on_trainButton_clicked();
+
+    /**
+     * @brief Handle completion of the background training task.
+     */
+    void onTrainingFinished();
     
     /**
      * @brief 识别人脸按钮点击槽函数

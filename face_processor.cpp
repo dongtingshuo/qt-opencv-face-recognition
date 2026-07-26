@@ -6,10 +6,75 @@
  */
 
 #include "face_processor.h"
+#include <algorithm>
+#include <cctype>
 #include <opencv2/imgcodecs.hpp>  // 图像读写
 #include <opencv2/imgproc.hpp>    // 图像处理
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <iterator>
+
+namespace {
+
+cv::Mat readImageFile(const fs::path& path, int flags)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        return {};
+    }
+
+    const std::istreambuf_iterator<char> begin(input);
+    const std::istreambuf_iterator<char> end;
+    const std::vector<unsigned char> encoded(begin, end);
+    return encoded.empty() ? cv::Mat{} : cv::imdecode(encoded, flags);
+}
+
+bool writeImageFile(const fs::path& path, const cv::Mat& image)
+{
+    std::vector<unsigned char> encoded;
+    if (!cv::imencode(path.extension().string(), image, encoded)) {
+        return false;
+    }
+
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output) {
+        return false;
+    }
+    output.write(
+        reinterpret_cast<const char*>(encoded.data()),
+        static_cast<std::streamsize>(encoded.size()));
+    return output.good();
+}
+
+} // namespace
+
+bool FaceProcessor::isValidPersonName(const std::string& name)
+{
+    if (name.empty() || name == "." || name == ".."
+        || name.back() == '.' || name.back() == ' ') {
+        return false;
+    }
+
+    static constexpr char invalidCharacters[] = "<>:\"/\\|?*";
+    if (name.find_first_of(invalidCharacters) != std::string::npos
+        || std::any_of(name.begin(), name.end(), [](unsigned char ch) {
+            return ch < 0x20 || ch == 0x7f;
+        })) {
+        return false;
+    }
+
+    std::string stem = name.substr(0, name.find('.'));
+    std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::toupper(ch));
+    });
+    static const std::vector<std::string> reservedNames = {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+    return std::find(reservedNames.begin(), reservedNames.end(), stem) == reservedNames.end();
+}
 
 /**
  * @brief 构造函数 - 初始化模型和数据路径
@@ -196,18 +261,29 @@ std::vector<cv::Rect> FaceProcessor::detectFaces(const cv::Mat &img)
 
 bool FaceProcessor::saveFaceToDataset(const cv::Mat &face, const std::string &name)
 {
-    ensureDatasetDir();
-    fs::path personDir = datasetDir / name;
-    if (!fs::exists(personDir)) fs::create_directory(personDir);
-    // 查找下一个可用的文件编号
-    int idx = 0;
-    for (auto &p: fs::directory_iterator(personDir)) ++idx;
-    fs::path file = personDir / (std::to_string(idx) + ".png");
-    
-    // 保存为OpenFace期望的尺寸 (96x96)
-    cv::Mat resized;
-    cv::resize(face, resized, cv::Size(96, 96));
-    return cv::imwrite(file.string(), resized);
+    if (face.empty() || !isValidPersonName(name)) {
+        return false;
+    }
+
+    try {
+        ensureDatasetDir();
+        fs::path personDir = datasetDir / fs::u8path(name);
+        if (!fs::exists(personDir)) fs::create_directories(personDir);
+
+        int idx = 1;
+        fs::path file;
+        do {
+            file = personDir / (std::to_string(idx++) + ".png");
+        } while (fs::exists(file));
+
+        // 保存为OpenFace期望的尺寸 (96x96)
+        cv::Mat resized;
+        cv::resize(face, resized, cv::Size(96, 96));
+        return writeImageFile(file, resized);
+    } catch (const std::exception& e) {
+        std::cerr << "[ERROR] Failed to save dataset image: " << e.what() << std::endl;
+        return false;
+    }
 }
 
 bool FaceProcessor::loadLabels()
@@ -217,10 +293,14 @@ bool FaceProcessor::loadLabels()
     std::ifstream in(labelsFile);
     if (!in.is_open()) return false;
     int id; std::string name;
-    while (in >> id >> name) {
+    while (in >> id >> std::quoted(name)) {
+        if (id < 0 || !isValidPersonName(name) || labels.count(id) != 0) {
+            labels.clear();
+            return false;
+        }
         labels[id] = name;
     }
-    return true;
+    return in.eof() && !labels.empty();
 }
 
 bool FaceProcessor::saveLabels()
@@ -228,7 +308,7 @@ bool FaceProcessor::saveLabels()
     std::ofstream out(labelsFile);
     if (!out.is_open()) return false;
     for (auto &kv: labels) {
-        out << kv.first << " " << kv.second << "\n";
+        out << kv.first << " " << std::quoted(kv.second) << "\n";
     }
     return true;
 }
@@ -290,19 +370,28 @@ bool FaceProcessor::trainRecognizer()
     trainedLabels.clear();
     labels.clear();
     
+    if (faceEmbedder.empty()) {
+        std::cerr << "[ERROR] Cannot train without the OpenFace embedding model." << std::endl;
+        return false;
+    }
+
     int nextId = 0;
     for (auto &personEntry : fs::directory_iterator(datasetDir)) {
         if (!fs::is_directory(personEntry)) continue;
-        std::string personName = personEntry.path().filename().string();
-        int id = nextId++;
-        labels[id] = personName;
-        
+        std::string personName = personEntry.path().filename().u8string();
+        if (!isValidPersonName(personName)) {
+            std::cerr << "[WARN] Skipping unsafe dataset directory name: "
+                      << personName << std::endl;
+            continue;
+        }
+        std::vector<cv::Mat> personEmbeddings;
         int personSamples = 0;
+        int sourceSamples = 0;
         for (auto &imgEntry : fs::directory_iterator(personEntry.path())) {
             if (!fs::is_regular_file(imgEntry)) continue;
             
             // 读取图像（支持灰度.pgm文件）
-            cv::Mat im = cv::imread(imgEntry.path().string(), cv::IMREAD_UNCHANGED);
+            cv::Mat im = readImageFile(imgEntry.path(), cv::IMREAD_UNCHANGED);
             if (im.empty()) {
                 std::cerr << "[WARN] Failed to load: " << imgEntry.path().string() << std::endl;
                 continue;
@@ -318,30 +407,48 @@ bool FaceProcessor::trainRecognizer()
                 continue;
             }
             
-            trainedEmbeddings.push_back(embedding);
-            trainedLabels.push_back(id);
+            personEmbeddings.push_back(embedding);
             personSamples++;
+            sourceSamples++;
             
             // 简化数据增强：只添加水平翻转（最有效且不引入噪声）
             cv::Mat flipped;
             cv::flip(im, flipped, 1);
             cv::Mat emb_flip = extractEmbedding(flipped);
             if (!emb_flip.empty()) {
-                trainedEmbeddings.push_back(emb_flip);
-                trainedLabels.push_back(id);
+                personEmbeddings.push_back(emb_flip);
                 personSamples++;
             }
+        }
+
+        if (sourceSamples < 2) {
+            std::cerr << "[WARN] Skipping " << personName
+                      << ": at least two valid source images are required." << std::endl;
+            continue;
+        }
+
+        const int id = nextId++;
+        labels[id] = personName;
+        for (const cv::Mat& embedding : personEmbeddings) {
+            trainedEmbeddings.push_back(embedding);
+            trainedLabels.push_back(id);
         }
         std::cout << "[INFO] Loaded " << personSamples << " samples for " << personName << std::endl;
     }
     
-    if (trainedEmbeddings.empty()) return false;
+    if (trainedEmbeddings.empty() || labels.size() < 2) {
+        std::cerr << "[ERROR] At least two classes with two valid images each are required."
+                  << std::endl;
+        return false;
+    }
     
     try {
         // 在特征向量上训练KNN分类器
         cv::Mat trainData;
         cv::vconcat(trainedEmbeddings, trainData);
-        cv::Mat labelsMat(trainedLabels);
+        cv::Mat labelsInt(trainedLabels);
+        cv::Mat labelsMat;
+        labelsInt.convertTo(labelsMat, CV_32F);
         
         knnClassifier = cv::ml::KNearest::create();
         knnClassifier->setDefaultK(5);  // AT&T数据集：K=5 效果最佳（每人10张，用一半训练）
@@ -349,8 +456,10 @@ bool FaceProcessor::trainRecognizer()
         knnClassifier->setAlgorithmType(cv::ml::KNearest::BRUTE_FORCE);  // 使用暴力搜索保证准确性
         knnClassifier->train(trainData, cv::ml::ROW_SAMPLE, labelsMat);
         
-        saveTrainedModel();
-        saveLabels();
+        if (!saveTrainedModel() || !saveLabels()) {
+            std::cerr << "[ERROR] Training succeeded, but model persistence failed." << std::endl;
+            return false;
+        }
         std::cout << "[INFO] Training completed: " << trainedEmbeddings.size() << " samples, " 
                   << labels.size() << " classes" << std::endl;
     } catch (const std::exception &e) {
@@ -415,7 +524,8 @@ bool FaceProcessor::recognize(const cv::Mat &face, std::string &outName, double 
             }
         }
         
-        std::cout << "[INFO] Same person in top 2 neighbors: " << samePersonCount << "/2" << std::endl;
+        std::cout << "[INFO] Same person in top neighbors: " << samePersonCount
+                  << "/" << std::min(2, K) << std::endl;
         
         // 使用最小距离计算置信度
         outConf = minDistance;
@@ -427,18 +537,20 @@ bool FaceProcessor::recognize(const cv::Mat &face, std::string &outName, double 
             return false;
         }
         
-        if (samePersonCount < 2) {
-            std::cout << "[INFO] Rejected - Not enough same-person neighbors (need 2, got " 
+        const int requiredMatches = std::min(2, K);
+        if (samePersonCount < requiredMatches) {
+            std::cout << "[INFO] Rejected - Not enough same-person neighbors (need "
+                      << requiredMatches << ", got "
                       << samePersonCount << ")" << std::endl;
             return false;
         }
         
         if (labels.count(predictedLabel)) {
             outName = labels[predictedLabel];
-            float confidence = std::max(0.0f, 100.0f * (1.0f - minDistance));
+            float similarityScore = std::max(0.0f, 100.0f * (1.0f - minDistance));
             std::cout << "[INFO] ✓ Recognized: " << outName 
                       << " (min: " << minDistance << ", avg: " << avgDistance 
-                      << ", confidence: " << confidence << "%)" << std::endl;
+                      << ", similarity score: " << similarityScore << "%)" << std::endl;
             return true;
         }
     } catch (const std::exception &e) {
@@ -456,7 +568,9 @@ bool FaceProcessor::saveTrainedModel()
         
         cv::Mat trainData;
         cv::vconcat(trainedEmbeddings, trainData);
-        cv::Mat labelsMat(trainedLabels);
+        cv::Mat labelsInt(trainedLabels);
+        cv::Mat labelsMat;
+        labelsInt.convertTo(labelsMat, CV_32F);
         
         fs << "embeddings" << trainData;
         fs << "labels" << labelsMat;
@@ -480,14 +594,19 @@ bool FaceProcessor::loadTrainedModel()
         fs["labels"] >> labelsMat;
         fs.release();
         
-        if (trainData.empty() || labelsMat.empty()) return false;
+        if (trainData.empty() || labelsMat.empty() || trainData.rows != labelsMat.rows) {
+            return false;
+        }
+
+        cv::Mat labelsFloat;
+        labelsMat.convertTo(labelsFloat, CV_32F);
         
         // 重建训练特征向量列表
         trainedEmbeddings.clear();
         trainedLabels.clear();
         for (int i = 0; i < trainData.rows; i++) {
             trainedEmbeddings.push_back(trainData.row(i));
-            trainedLabels.push_back(labelsMat.at<int>(i, 0));
+            trainedLabels.push_back(cvRound(labelsFloat.at<float>(i, 0)));
         }
         
         // 重新创建KNN分类器（使用与训练时相同的参数）
@@ -495,9 +614,25 @@ bool FaceProcessor::loadTrainedModel()
         knnClassifier->setDefaultK(5);  // 与训练时保持一致
         knnClassifier->setIsClassifier(true);
         knnClassifier->setAlgorithmType(cv::ml::KNearest::BRUTE_FORCE);
-        knnClassifier->train(trainData, cv::ml::ROW_SAMPLE, labelsMat);
+        knnClassifier->train(trainData, cv::ml::ROW_SAMPLE, labelsFloat);
         
-        loadLabels();
+        if (!loadLabels() || labels.size() < 2) {
+            std::cerr << "[ERROR] Label mapping is missing or invalid." << std::endl;
+            trainedEmbeddings.clear();
+            trainedLabels.clear();
+            knnClassifier.release();
+            return false;
+        }
+        if (std::any_of(trainedLabels.begin(), trainedLabels.end(), [this](int label) {
+                return labels.count(label) == 0;
+            })) {
+            std::cerr << "[ERROR] Label mapping does not cover all trained samples." << std::endl;
+            trainedEmbeddings.clear();
+            trainedLabels.clear();
+            labels.clear();
+            knnClassifier.release();
+            return false;
+        }
         std::cout << "[INFO] Model loaded: " << trainedEmbeddings.size() << " samples" << std::endl;
         return true;
     } catch (const std::exception &e) {

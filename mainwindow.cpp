@@ -12,7 +12,21 @@
 #include <QDir>              // 目录操作
 #include <QStringList>       // 字符串列表
 #include <QDesktopServices>  // 打开系统文件浏览器
+#include <QFile>             // Unicode-safe image loading
 #include <QUrl>              // URL处理
+#include <QtConcurrent/QtConcurrentRun>
+
+static cv::Mat readImageFile(const QString &path, int flags = cv::IMREAD_COLOR)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {};
+
+    const QByteArray bytes = file.readAll();
+    if (bytes.isEmpty()) return {};
+    const auto *first = reinterpret_cast<const unsigned char *>(bytes.constData());
+    const std::vector<unsigned char> encoded(first, first + bytes.size());
+    return cv::imdecode(encoded, flags);
+}
 
 /**
  * @brief OpenCV Mat 转 QImage 的辅助函数
@@ -67,6 +81,12 @@ MainWindow::MainWindow(QWidget *parent)
     // 初始化界面状态：禁用某些按钮，直到加载图像后才启用
     ui->detectButton->setEnabled(false);      // 检测按钮（需要先加载图像）
     ui->recognizeButton->setEnabled(false);   // 识别按钮（需要先检测人脸）
+
+    connect(
+        &trainingWatcher,
+        &QFutureWatcher<bool>::finished,
+        this,
+        &MainWindow::onTrainingFinished);
     
     // 更新状态面板，显示已有的数据集和模型状态
     updateStatusPanel();
@@ -79,6 +99,7 @@ MainWindow::MainWindow(QWidget *parent)
  */
 MainWindow::~MainWindow()
 {
+    trainingWatcher.waitForFinished();
     delete ui;
 }
 
@@ -169,7 +190,7 @@ void MainWindow::on_loadButton_clicked()
         return;
     }
     
-    currentImage = cv::imread(file.toStdString());
+    currentImage = readImageFile(file);
     if (currentImage.empty()) {
         QMessageBox::warning(this, QString::fromUtf8("加载图像"), QString::fromUtf8("加载图像失败！"));
         return;
@@ -226,37 +247,66 @@ void MainWindow::on_trainButton_clicked()
         return;
     }
     
-    // 统计人数和样本数
+    // 统计具有足够图片的人数和样本数
     QStringList personDirs = datasetDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    int validPersonCount = 0;
     int totalSamples = 0;
-    
+    const QStringList imageFilters = {
+        "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.pgm"
+    };
+
     for (const QString &person : personDirs) {
+        if (!FaceProcessor::isValidPersonName(person.toStdString())) {
+            continue;
+        }
         QDir personDir(datasetPath + "/" + person);
-        totalSamples += personDir.entryList(QStringList() << "*.png" << "*.jpg" << "*.jpeg" << "*.bmp" << "*.pgm", QDir::Files).count();
+        const int sampleCount = personDir.entryList(imageFilters, QDir::Files).count();
+        if (sampleCount >= 2) {
+            ++validPersonCount;
+            totalSamples += sampleCount;
+        }
     }
-    
-    if (personDirs.isEmpty() || totalSamples < 2) {
-        QMessageBox::warning(this, "训练模型", 
-            QString("数据集样本不足！\n当前: %1 人，%2 个样本\n建议: 至少 2 人，每人 3-5 个样本")
-            .arg(personDirs.count()).arg(totalSamples));
+
+    if (validPersonCount < 2) {
+        QMessageBox::warning(
+            this,
+            "训练模型",
+            QString("数据集样本不足！\n当前有效类别: %1，样本: %2\n"
+                    "至少需要 2 人且每人至少 2 张图片；建议每人 3–5 张以上。")
+                .arg(validPersonCount)
+                .arg(totalSamples));
         return;
     }
-    
-    // 开始训练
+
+    // 后台训练，避免长时间阻塞界面事件循环。
+    trainingPersonCount = validPersonCount;
+    trainingSampleCount = totalSamples;
+    ui->centralwidget->setEnabled(false);
     ui->trainButton->setEnabled(false);
     ui->trainButton->setText("训练中...");
     ui->resultLabel->setText("正在训练模型，请稍候...");
-    
-    bool ok = processor.trainRecognizer();
-    
+
+    trainingWatcher.setFuture(QtConcurrent::run([this]() {
+        return processor.trainRecognizer();
+    }));
+}
+
+void MainWindow::onTrainingFinished()
+{
+    const bool ok = trainingWatcher.result();
+    ui->centralwidget->setEnabled(true);
     ui->trainButton->setEnabled(true);
     ui->trainButton->setText("训练模型");
-    
+
     if (ok) {
-        ui->resultLabel->setText(QString("训练完成！%1 人，%2 个样本").arg(personDirs.count()).arg(totalSamples));
-        QMessageBox::information(this, "训练模型", 
+        ui->resultLabel->setText(
+            QString("训练完成！%1 人，%2 个样本")
+                .arg(trainingPersonCount)
+                .arg(trainingSampleCount));
+        QMessageBox::information(this, "训练模型",
             QString("训练完成！模型已保存。\n\n数据统计：\n- 人数: %1\n- 样本数: %2\n\n现在可以加载新图片进行识别测试。")
-            .arg(personDirs.count()).arg(totalSamples));
+                .arg(trainingPersonCount)
+                .arg(trainingSampleCount));
         ui->lastOperationLabel->setText("最后操作：训练完成");
     } else {
         ui->resultLabel->setText("训练失败");
@@ -272,6 +322,15 @@ void MainWindow::on_batchAddButton_clicked()
     QString name = ui->nameLineEdit->text().trimmed();
     if (name.isEmpty()) {
         QMessageBox::information(this, QString::fromUtf8("批量添加"), QString::fromUtf8("请先在文本框中输入姓名！"));
+        return;
+    }
+    if (!FaceProcessor::isValidPersonName(name.toStdString())) {
+        QMessageBox::warning(
+            this,
+            QString::fromUtf8("批量添加"),
+            QString::fromUtf8(
+                "姓名不能使用路径分隔符、控制字符、Windows 保留名称，"
+                "也不能以点号或空格结尾。"));
         return;
     }
     
@@ -292,7 +351,7 @@ void MainWindow::on_batchAddButton_clicked()
     int failCount = 0;
     
     for (const QString &file : files) {
-        cv::Mat img = cv::imread(file.toStdString());
+        cv::Mat img = readImageFile(file);
         if (img.empty()) {
             failCount++;
             continue;
@@ -379,14 +438,16 @@ void MainWindow::on_recognizeButton_clicked()
     bool ok = processor.recognize(face, name, distance);
     
     if (ok) {
-        // 将距离转换为置信度百分比（距离越小，置信度越高）
-        // distance现在是到最近邻的最小距离
-        double confidence = std::max(0.0, 100.0 * (1.0 - distance));
-        ui->resultLabel->setText(QString::fromUtf8("识别结果：%1 (置信度: %2%)").arg(QString::fromStdString(name)).arg(confidence, 0, 'f', 1));
+        // 将距离映射为便于展示的启发式相似度分数；它不是校准概率。
+        const double similarityScore = std::max(0.0, 100.0 * (1.0 - distance));
+        ui->resultLabel->setText(
+            QString::fromUtf8("识别结果：%1 (相似度分数: %2%)")
+                .arg(QString::fromStdString(name))
+                .arg(similarityScore, 0, 'f', 1));
         // 在图像上标注识别结果
         cv::Mat disp = currentImage.clone();
         cv::rectangle(disp, lastFaces[0], cv::Scalar(0,255,0), 2);
-        std::string label = name + " " + std::to_string(static_cast<int>(confidence)) + "%";
+        std::string label = name + " " + std::to_string(static_cast<int>(similarityScore)) + "%";
         cv::putText(disp, label, cv::Point(lastFaces[0].x, lastFaces[0].y - 10), 
                     cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,255,0), 2);
         QImage q = cvMatToQImage(disp);
