@@ -31,6 +31,13 @@ public:
      * 加载 Caffe ResNet-10 人脸检测模型和 OpenFace 特征提取模型
      */
     FaceProcessor();
+
+    /**
+     * @brief Validate a dataset label for safe cross-platform directory use.
+     * @param name Proposed person name.
+     * @return true when the name can be used as a dataset directory.
+     */
+    static bool isValidPersonName(const std::string &name);
     
     /**
      * @brief 使用 DNN 检测图像中的所有人脸
@@ -57,7 +64,7 @@ public:
      * @brief 识别人脸
      * @param face 待识别的人脸图像
      * @param outName 输出识别到的人名
-     * @param outConf 输出置信度（最小距离）
+     * @param outConf 输出最近邻距离（越小越相似，不是校准概率）
      * @return 是否识别成功
      */
     bool recognize(const cv::Mat &face, std::string &outName, double &outConf);

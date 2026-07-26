@@ -1,120 +1,142 @@
-﻿# Face Recognition (Qt + OpenCV + DNN)
+# Face Recognition with Qt and OpenCV / Qt + OpenCV 人脸识别
 
-**English | 中文**
+[English](#english) | [中文](#中文)
 
-## Overview / 项目简介
+A C++17 desktop demonstration of face detection and closed-set face recognition using Qt Widgets, OpenCV DNN, OpenFace embeddings, and K-nearest neighbours.
 
-**EN**: A Qt + OpenCV desktop app for face detection and recognition, built for a Digital Image & Machine Vision course. It uses a DNN detector (ResNet-10 SSD) and OpenFace embeddings, then recognizes faces with an optimized KNN classifier.
+基于 C++17、Qt Widgets、OpenCV DNN、OpenFace 特征与 K 近邻分类器的人脸检测和闭集人脸识别桌面演示项目。
 
-**中文**：基于 Qt + OpenCV 的桌面人脸识别应用，面向《数字图像与机器视觉》课程实验。使用 ResNet-10 SSD 进行人脸检测、OpenFace 提取特征，结合优化的 KNN 完成人脸识别。
+![Face-recognition application showing the source image, detected face, recognition result, and dataset status](assets/screenshot-1.png)
 
-![Main UI and recognition workflow](assets/screenshot-1.png)
+> Scope / 适用范围：this is an educational prototype, not a biometric identity, access-control, or safety system. Accuracy depends on the dataset, capture conditions, thresholds, and model files; the repository does not make production-accuracy claims. / 本项目是教学原型，不适用于生物身份认证、门禁或安全关键场景。准确率受数据集、采集条件、阈值和模型文件影响，仓库不作生产级准确率承诺。
 
-**EN**: Main UI with detection and recognition workflow.
+## English
 
-**中文**：主界面与人脸检测、识别流程展示。
+### Features
 
-## Features / 核心特性
+- ResNet-10 SSD face detection through OpenCV DNN.
+- 128-dimensional OpenFace embeddings with L2 normalization.
+- Closed-set KNN classification with distance and neighbour-consistency rejection.
+- Dataset import, model training, persistence, and recognition in a Qt Widgets UI.
+- Background training so the event loop remains responsive.
+- Unicode-safe image paths and cross-platform-safe dataset labels.
+- AT&T/ORL dataset helper with archive validation and path-traversal protection.
 
-**EN**
-- DNN face detection (Caffe ResNet-10 SSD)
-- OpenFace 128-D embedding with L2 normalization
-- KNN (K=5) with distance threshold and voting safeguard
-- Optimized preprocessing (Gaussian + CLAHE + normalization)
-- GUI workflow for dataset management, training, and inference
-- Persistent dataset/model caching between launches
+### Requirements
 
-**中文**
-- DNN 人脸检测（Caffe ResNet-10 SSD）
-- OpenFace 128 维特征提取与 L2 归一化
-- KNN（K=5）+ 阈值过滤 + 投票一致性约束
-- 预处理优化（高斯去噪 + CLAHE + 归一化）
-- GUI 完整流程：数据集管理、训练、识别
-- 支持数据和模型持久化自动加载
-
-## Requirements / 环境要求
-
-- Qt 5/6 (Qt Creator recommended)
-- OpenCV 4.x with `dnn` and `ml` modules
+- CMake 3.16 or newer
 - C++17 compiler
-- macOS / Linux / Windows
+- Qt 5.15+ or Qt 6 with Widgets and Concurrent
+- OpenCV 4.x with `dnn`, `imgcodecs`, `imgproc`, and `ml`
+- Python 3.8+ only when using the optional dataset helper
 
-## Project Structure / 项目结构
+### Models
 
-```
-.
-├── face_processor.h/.cpp   # Core DNN + KNN logic
-├── mainwindow.*            # Qt GUI
-├── models/                 # DNN model files (downloaded)
-├── download_dataset.py     # AT&T (ORL) dataset downloader
-└── README.md
-```
+The three runtime model files are intentionally not committed. Download them by following [models/README.md](models/README.md). The application starts without models so the interface can be inspected, but detection, training, and recognition require all three files.
 
-More docs / 更多文档：
-- 代码注释说明.md
-- 数据持久化说明.md
-- 注释检查报告.md
+Model files are third-party artifacts and are not covered by this repository's MIT license. Review their upstream terms before redistribution.
 
-## Models / 模型文件
+### Build and run
 
-**EN**: Model files are **not stored in the repo by default**. Follow [models/README.md](models/README.md) to download them.
-
-**中文**：模型文件默认**不随仓库提交**，请阅读 [models/README.md](models/README.md) 下载。
-
-## Dataset / 数据集
-
-**EN**: Use the AT&T (ORL) dataset downloader:
-
-```bash
-python3 download_dataset.py
-```
-
-**中文**：使用 AT&T (ORL) 数据集下载脚本：
-
-```bash
-python3 download_dataset.py
-```
-
-## Build & Run / 构建运行
-
-**Qt Creator (recommended)**
-1. Open `CMakeLists.txt`
-2. Configure a Qt Kit with OpenCV
-3. Build & Run
-
-**CLI (optional)**
 ```bash
 cmake -S . -B build
-cmake --build build --target final_test -j 4
-
-./build/final_test.app/Contents/MacOS/final_test  # macOS
-./build/final_test                                # Linux/Windows
+cmake --build build --parallel
 ```
 
-## Usage / 使用流程
+Run the generated executable:
 
-**EN**
-1. Download dataset or add your own images.
-2. Click **Train** to build the KNN model.
-3. Load an image, detect a face, then recognize it.
+```bash
+./build/qt_face_recognition.app/Contents/MacOS/qt_face_recognition  # macOS
+./build/qt_face_recognition                                         # Linux
+```
 
-**中文**
-1. 下载数据集或添加自定义图片。
-2. 点击“训练模型”。
-3. 加载图片 → 检测人脸 → 识别人脸。
+On Windows, run `build\qt_face_recognition.exe`. If Qt or OpenCV is outside the default search path, pass their installation prefixes through `CMAKE_PREFIX_PATH`.
 
-## Persistence / 数据持久化
+### Dataset
 
-**EN**: The app stores `faces_dataset/`, `embeddings.yml`, and `labels.txt` in the working directory. If you change the working directory (e.g., Qt Creator build output), these files move with it.
+To download and arrange the optional AT&T/ORL teaching dataset:
 
-**中文**：数据集与模型文件保存在运行目录（工作目录）下，包括 `faces_dataset/`、`embeddings.yml` 和 `labels.txt`。在 Qt Creator 中切换构建目录会导致保存路径变化。
+```bash
+python3 download_dataset.py
+```
+
+The helper writes under the repository directory regardless of the shell's current directory. Review the dataset's upstream terms and obtain consent before adding identifiable images.
+
+Training requires at least two valid identities with at least two source images per identity; three to five or more varied images are recommended. The displayed similarity score is a heuristic derived from nearest-neighbour distance, not a calibrated probability.
+
+### Tests
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py'
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+The current automated suite checks archive path-traversal rejection and cross-platform dataset-name validation. Model quality still requires the separately downloaded models and representative, consented image data.
+
+### Runtime data
+
+`faces_dataset/` contains source images plus the generated `embeddings.yml` and `labels.txt`. These files are ignored by Git. Back them up explicitly and treat them as sensitive biometric-derived data.
+
+### Documentation
+
+- [Model acquisition and provenance](models/README.md)
+- [Data persistence](数据持久化说明.md)
+- [Code-comment guide](代码注释说明.md)
+- [Historical comment-review report](注释检查报告.md)
+- [Security and privacy policy](SECURITY.md)
+
+## 中文
+
+### 功能
+
+- 通过 OpenCV DNN 使用 ResNet-10 SSD 检测人脸。
+- 提取并 L2 归一化 128 维 OpenFace 特征。
+- 使用带距离阈值和近邻一致性约束的闭集 KNN 分类。
+- 在 Qt Widgets 界面中完成数据导入、训练、持久化和识别。
+- 在后台执行训练，避免训练期间阻塞界面事件循环。
+- 支持 Unicode 图像路径，并校验跨平台安全的数据集标签。
+- AT&T/ORL 数据集辅助脚本包含压缩包完整性检查与路径穿越防护。
+
+### 环境要求
+
+- CMake 3.16 或更高版本
+- 支持 C++17 的编译器
+- Qt 5.15+ 或 Qt 6（Widgets、Concurrent）
+- OpenCV 4.x（需包含 `dnn`、`imgcodecs`、`imgproc` 和 `ml`）
+- 仅在使用数据集脚本时需要 Python 3.8+
+
+### 模型与构建
+
+仓库不提交三个运行模型，请按 [models/README.md](models/README.md) 下载。缺少模型时应用仍可启动以查看界面，但检测、训练和识别不可用。模型属于第三方资产，不适用本仓库的 MIT 许可，重新分发前必须核对上游条款。
+
+```bash
+cmake -S . -B build
+cmake --build build --parallel
+```
+
+若 Qt 或 OpenCV 不在默认搜索路径，请通过 `CMAKE_PREFIX_PATH` 传入安装前缀。
+
+### 数据与隐私
+
+```bash
+python3 download_dataset.py
+```
+
+脚本始终在仓库目录写入 `faces_dataset/`。训练图像、`embeddings.yml` 和 `labels.txt` 均已加入 `.gitignore`，但仍应作为敏感的人脸及生物特征衍生数据限制访问、单独备份，并在获得授权后使用。AT&T/ORL 数据集也受其上游使用条款约束。
+
+训练至少需要 2 个有效身份，且每人至少 2 张源图像；建议每人提供 3–5 张以上、采集条件有变化的图像。界面显示的“相似度分数”由最近邻距离启发式映射而来，不是校准后的概率。
+
+### 测试
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py'
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
 
 ## License / 许可
 
-MIT License. See [LICENSE](LICENSE).
-
-## Acknowledgements / 致谢
-
-- OpenCV DNN face detector (ResNet-10 SSD)
-- OpenFace embedding model
-- AT&T (ORL) face dataset
+MIT. See [LICENSE](LICENSE). Third-party datasets and model files retain their own terms. / 本项目代码采用 MIT 许可；第三方数据集和模型文件仍适用各自条款。

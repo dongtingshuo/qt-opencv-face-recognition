@@ -1,5 +1,6 @@
 # Build output
 build/
+/build-*/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
@@ -30,3 +31,7 @@ models/*
 
 # Logs
 *.log
+
+# Python cache
+__pycache__/
+*.py[cod]
