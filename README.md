@@ -8,6 +8,13 @@
 [![Library: OpenCV](https://img.shields.io/badge/library-OpenCV-5C3EE8.svg)](CMakeLists.txt)
 [![CMake build](https://img.shields.io/badge/CMake-build-064F8C?logo=cmake&logoColor=white)](CMakeLists.txt)
 
+![Detection](https://img.shields.io/badge/Detection-ResNet--10%20SSD-334155?style=flat)
+![Embeddings](https://img.shields.io/badge/Embeddings-OpenFace-334155?style=flat)
+![Classifier](https://img.shields.io/badge/Classifier-KNN-334155?style=flat)
+![Scope](https://img.shields.io/badge/Scope-Educational%20prototype-64748b?style=flat)
+[![Tests](https://img.shields.io/badge/Tests-CTest%20%2F%20unittest-334155?style=flat)](.github/workflows/ci.yml)
+[![CI runner](https://img.shields.io/badge/CI%20runner-Linux-334155?style=flat)](.github/workflows/ci.yml)
+
 [English](#english) | [中文](#中文)
 
 A C++17 desktop demonstration of face detection and closed-set face recognition using Qt Widgets, OpenCV DNN, OpenFace embeddings, and K-nearest neighbours.
