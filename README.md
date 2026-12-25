@@ -1,5 +1,12 @@
 # Face Recognition with Qt and OpenCV / Qt + OpenCV 人脸识别
 
+[![CI](https://github.com/dongtingshuo/qt-opencv-face-recognition/actions/workflows/ci.yml/badge.svg)](https://github.com/dongtingshuo/qt-opencv-face-recognition/actions/workflows/ci.yml)
+[![Docs](https://github.com/dongtingshuo/qt-opencv-face-recognition/actions/workflows/docs.yml/badge.svg)](https://github.com/dongtingshuo/qt-opencv-face-recognition/actions/workflows/docs.yml)
+[![Language: C++17](https://img.shields.io/badge/language-C%2B%2B17-315b4a.svg)](CMakeLists.txt)
+[![License: MIT](https://img.shields.io/badge/license-MIT-315b4a.svg)](LICENSE)
+[![Framework: Qt](https://img.shields.io/badge/framework-Qt-41CD52.svg)](CMakeLists.txt)
+[![Library: OpenCV](https://img.shields.io/badge/library-OpenCV-5C3EE8.svg)](CMakeLists.txt)
+
 [English](#english) | [中文](#中文)
 
 A C++17 desktop demonstration of face detection and closed-set face recognition using Qt Widgets, OpenCV DNN, OpenFace embeddings, and K-nearest neighbours.
@@ -140,3 +147,5 @@ ctest --test-dir build --output-on-failure
 ## License / 许可
 
 MIT. See [LICENSE](LICENSE). Third-party datasets and model files retain their own terms. / 本项目代码采用 MIT 许可；第三方数据集和模型文件仍适用各自条款。
+
+[Documentation source / 文档统一来源](docs/DOCUMENTATION_SOURCE.md)

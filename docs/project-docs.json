@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "values": {
+    "title": "Face Recognition with Qt and OpenCV / Qt + OpenCV 人脸识别",
+    "summary_en": "A C++17 desktop demonstration of face detection and closed-set face recognition using Qt Widgets, OpenCV DNN, OpenFace embeddings, and K-nearest neighbours.",
+    "summary_zh": "基于 C++17、Qt Widgets、OpenCV DNN、OpenFace 特征与 K 近邻分类器的人脸检测和闭集人脸识别桌面演示项目。"
+  },
+  "outputs": [
+    {
+      "template": "docs/readme-templates/github.README.md.in",
+      "output": "README.md"
+    }
+  ]
+}
